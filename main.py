@@ -159,7 +159,7 @@ async def on_voice_state_update(member, before, after):
 
         existing_numbers = set()
         for channel in guild.voice_channels:
-            if channel.name.startswith("🦎 ᵀʳⁱᵒ"):
+            if channel.name.startswith("💮 ᵀʳⁱᵒ"):
                 parts = channel.name.split()
                 if parts:
                     last_part = parts[-1]
@@ -176,7 +176,7 @@ async def on_voice_state_update(member, before, after):
             next_number += 1
 
         superscript_num = get_superscript(next_number)
-        new_channel_name = f"🦎 ᵀʳⁱᵒ {superscript_num}"
+        new_channel_name = f"💮 ᵀʳⁱᵒ {superscript_num}"
 
         new_channel = await guild.create_voice_channel(
             name=new_channel_name,
@@ -189,7 +189,7 @@ async def on_voice_state_update(member, before, after):
             print(f"⏱️ Timeout move_to (création salon Trio) pour {member}")
 
     # 2. Suppression des salons Trio vides
-    if before.channel and before.channel.name.startswith("🦎 ᵀʳⁱᵒ"):
+    if before.channel and before.channel.name.startswith("💮 ᵀʳⁱᵒ"):
         if len(before.channel.members) == 0:
             await before.channel.delete()
 
