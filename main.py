@@ -130,10 +130,10 @@ def has_allowed_overflow_role(member) -> bool:
 # Dictionnaires pour suivre les temps
 muted_users = {}
 deafened_users = {}
-alone_users = {}
 
-# Seul en vocal -> 15 min (900 secondes)
-ALONE_TIMEOUT = 900
+# Délais avant déconnexion
+DEAF_TIMEOUT = 25 * 60   # Casque coupé -> 25 min
+MUTE_TIMEOUT = 45 * 60   # Micro coupé  -> 45 min
 
 @bot.event
 async def on_ready():
@@ -221,8 +221,6 @@ async def check_afk_timeouts():
     for guild in bot.guilds:
         for vc in guild.voice_channels:
             members_in_vc = [m for m in vc.members if not m.bot]
-            # Vrai si un seul humain (hors bots) est présent dans ce salon
-            is_alone_channel = len(members_in_vc) == 1
 
             for raw_member in members_in_vc:
                 voice = raw_member.voice
@@ -234,15 +232,13 @@ async def check_afk_timeouts():
                 # Ce cache peut être périmé, ce qui faisait que des membres Staff /
                 # Fonda / Co-fonda perdaient leur exclusion et se faisaient déco.
                 # On récupère donc une version fraîche du membre via l'API avant
-                # de trancher, uniquement quand c'est nécessaire (mute/deaf/seul actif).
+                # de trancher, uniquement quand c'est nécessaire (mute/deaf).
                 is_deafened = voice.self_deaf or voice.deaf
                 is_muted = voice.self_mute or voice.mute
-                is_alone = is_alone_channel
 
-                if not is_deafened and not is_muted and not is_alone:
+                if not is_deafened and not is_muted:
                     muted_users.pop(raw_member.id, None)
                     deafened_users.pop(raw_member.id, None)
-                    alone_users.pop(raw_member.id, None)
                     continue
 
                 try:
@@ -256,7 +252,6 @@ async def check_afk_timeouts():
                     # Le membre a quitté le serveur entre-temps
                     muted_users.pop(raw_member.id, None)
                     deafened_users.pop(raw_member.id, None)
-                    alone_users.pop(raw_member.id, None)
                     continue
                 except discord.HTTPException as e:
                     print(f"Erreur fetch_member {raw_member}: {e}")
@@ -268,37 +263,36 @@ async def check_afk_timeouts():
                 if has_excluded_role(member):
                     muted_users.pop(member.id, None)
                     deafened_users.pop(member.id, None)
-                    alone_users.pop(member.id, None)
                     continue
 
                 active_member_ids.add(member.id)
 
-                # Casque coupé (Sourd) -> 15 min (900 secondes)
+                # Casque coupé (Sourd) -> 25 min
                 if is_deafened:
                     if member.id not in deafened_users:
                         deafened_users[member.id] = now
                     muted_users.pop(member.id, None)
 
-                    if now - deafened_users[member.id] >= 900:
+                    if now - deafened_users[member.id] >= DEAF_TIMEOUT:
                         try:
                             await asyncio.wait_for(member.move_to(None), timeout=10)
-                            print(f"🎧 {member.display_name} déconnecté (Casque coupé > 15 min)")
+                            print(f"🎧 {member.display_name} déconnecté (Casque coupé > 25 min)")
                         except asyncio.TimeoutError:
                             print(f"⏱️ Timeout move_to (deaf) pour {member}")
                         except Exception as e:
                             print(f"Erreur déconnexion {member}: {e}")
                         deafened_users.pop(member.id, None)
 
-                # Micro coupé (Mute simple) -> 30 min (1800 secondes)
+                # Micro coupé (Mute simple) -> 45 min
                 elif is_muted:
                     if member.id not in muted_users:
                         muted_users[member.id] = now
                     deafened_users.pop(member.id, None)
 
-                    if now - muted_users[member.id] >= 1800:
+                    if now - muted_users[member.id] >= MUTE_TIMEOUT:
                         try:
                             await asyncio.wait_for(member.move_to(None), timeout=10)
-                            print(f"🎤 {member.display_name} déconnecté (Micro coupé > 30 min)")
+                            print(f"🎤 {member.display_name} déconnecté (Micro coupé > 45 min)")
                         except asyncio.TimeoutError:
                             print(f"⏱️ Timeout move_to (mute) pour {member}")
                         except Exception as e:
@@ -309,23 +303,6 @@ async def check_afk_timeouts():
                     muted_users.pop(member.id, None)
                     deafened_users.pop(member.id, None)
 
-                # Seul en vocal -> 15 min (900 secondes), indépendant du mute/deaf
-                if is_alone:
-                    if member.id not in alone_users:
-                        alone_users[member.id] = now
-
-                    if now - alone_users[member.id] >= ALONE_TIMEOUT:
-                        try:
-                            await asyncio.wait_for(member.move_to(None), timeout=10)
-                            print(f"👤 {member.display_name} déconnecté (Seul en vocal > 15 min)")
-                        except asyncio.TimeoutError:
-                            print(f"⏱️ Timeout move_to (alone) pour {member}")
-                        except Exception as e:
-                            print(f"Erreur déconnexion {member}: {e}")
-                        alone_users.pop(member.id, None)
-                else:
-                    alone_users.pop(member.id, None)
-
     # Nettoyage des membres déconnectés
     for m_id in list(muted_users.keys()):
         if m_id not in active_member_ids:
@@ -335,9 +312,6 @@ async def check_afk_timeouts():
         if m_id not in active_member_ids:
             deafened_users.pop(m_id, None)
 
-    for m_id in list(alone_users.keys()):
-        if m_id not in active_member_ids:
-            alone_users.pop(m_id, None)
 
 @check_afk_timeouts.before_loop
 async def before_check():
